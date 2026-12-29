@@ -535,6 +535,21 @@
         <tbody id="logBody-keluar"></tbody>
       </table>
     </div>
+    <div class="card" style="margin-top:14px;">
+      <div class="recap-head">
+        <h3 class="section-title" style="margin:0;">Rekap Keluar Kelas</h3>
+        <input type="month" id="keluarMonth">
+      </div>
+      <p class="scan-hint" id="keluarMeta" style="text-align:left; margin:8px 0 12px;"></p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <button class="btn-primary" id="downloadKeluarBtn">Unduh rekap (CSV)</button>
+        <button class="btn-primary" id="downloadKeluarXlsxBtn">Unduh Excel (.xlsx)</button>
+      </div>
+      <h4 style="font-size:14px; margin:0 0 6px;">Ringkasan per siswa</h4>
+      <table class="recap"><thead><tr><th>Nama</th><th style="width:70px;">Jumlah</th></tr></thead><tbody id="keluarSumBody"></tbody></table>
+      <h4 style="font-size:14px; margin:16px 0 6px;">Rincian</h4>
+      <table class="recap"><thead><tr><th>Tanggal</th><th>Waktu</th><th>Nama</th><th>Keterangan</th></tr></thead><tbody id="keluarDetailBody"></tbody></table>
+    </div>
   </section>
 
   <!-- QR TAB -->
@@ -628,6 +643,28 @@
       <label class="setup-label">Gabung ke kelas lain dengan kode</label>
       <input type="text" id="joinCodeInput" class="text-input" placeholder="Kode kelas, mis. K7M2QX4P">
       <button class="btn-primary" id="joinClassBtn" style="width:100%;">Buka Kelas Ini</button>
+    </div>
+    <div class="card" id="syncCard" style="margin-bottom:14px; display:none;">
+      <h3 class="section-title">Sinkron Online (maks. 2 perangkat)</h3>
+      <div id="syncOff">
+        <p class="scan-hint" style="text-align:left; margin:0 0 12px;">Pakai absen yang sama di HP dan laptop. Data kelas, absen, dan keluar kelas saling tersinkron otomatis. Satu kode hanya untuk 2 perangkat.</p>
+        <button class="btn-primary" id="syncEnableBtn" style="width:100%; margin-bottom:12px;">Aktifkan Sinkron Online</button>
+        <label style="font-size:12.5px; color:var(--muted); display:block; margin:6px 0;">Atau sambungkan dengan kode dari perangkat lain (data di perangkat ini akan diganti)</label>
+        <input type="text" id="syncJoinInput" class="text-input" placeholder="contoh: AB12-CD34-EF56" autocapitalize="characters" style="text-align:center; letter-spacing:2px; font-weight:800;">
+        <button class="btn-primary" id="syncJoinBtn" style="width:100%; background:#555;">Sambungkan dengan Kode</button>
+      </div>
+      <div id="syncOn" style="display:none;">
+        <label style="font-size:12.5px; color:var(--muted); display:block; margin:0 0 6px;">Kode Sinkron (masukkan di perangkat kedua)</label>
+        <input type="text" id="syncCodeShow" class="text-input" readonly style="text-align:center; font-weight:800; letter-spacing:2px; font-size:18px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <button class="btn-primary" id="syncCopyBtn" style="flex:1; min-width:120px;">Salin Kode</button>
+          <button class="btn-primary" id="syncNowBtn" style="flex:1; min-width:120px; background:#555;">Sinkronkan Sekarang</button>
+        </div>
+        <p class="scan-hint" id="syncStatus" style="text-align:left; margin:0 0 8px;"></p>
+        <div id="syncDevices"></div>
+        <button class="btn-primary" id="syncLeaveBtn" style="width:100%; margin-top:10px; background:#8b2f2f;">Putuskan Perangkat Ini dari Sinkron</button>
+      </div>
+      <p class="scan-hint" id="syncMsg" style="text-align:left; margin:10px 0 0; min-height:16px;"></p>
     </div>
     <div class="card" style="margin-bottom:14px;">
       <h3 class="section-title">Cadangan &amp; Pindah Data</h3>
@@ -738,6 +775,11 @@
     <textarea id="licKeyInput" class="text-input" rows="4" placeholder="Tempel kunci aktivasi di sini"></textarea>
     <p class="scan-hint" id="licMsg" style="text-align:left; margin:0 0 10px; min-height:16px;"></p>
     <button class="btn-primary" id="licActivateBtn" style="width:100%;">Aktifkan</button>
+    <div id="licJoinBox" style="display:none; margin-top:18px; padding-top:14px; border-top:1px solid #30363d;">
+      <label class="setup-label">Sudah punya lisensi di perangkat lain? Masukkan Kode Sinkron</label>
+      <input type="text" id="licJoinInput" class="text-input" placeholder="contoh: AB12-CD34-EF56" autocapitalize="characters" style="text-align:center; letter-spacing:2px; font-weight:800;">
+      <button class="btn-primary" id="licJoinBtn" style="width:100%; background:#555;">Sambungkan ke Perangkat Utama</button>
+    </div>
   </div>
 </div>
 
@@ -791,13 +833,14 @@
 </div>
 
 <div class="design-credit">Design by Akhmad Fitra Harry, S.Pd</div>
+<script src="supabase-config.js"></script>
 <script>
 window.addEventListener("error", (e)=>{
   console.error("Error tidak tertangani:", e.error || e.message);
 });
 try {
 let CODE_PREFIX = "ABSEN-";
-function saveProfileObj(p){ try{ localStorage.setItem("classProfile", JSON.stringify(p)); }catch(e){} }
+function saveProfileObj(p){ try{ localStorage.setItem("classProfile", JSON.stringify(p)); }catch(e){} try{ Sync.touchDoc("profile"); }catch(e){} }
 function hasLocalData(){
   try{
     if(localStorage.getItem("studentsRoster") || localStorage.getItem("sheetsUrl")) return true;
@@ -1146,6 +1189,7 @@ function loadRoster(){
 }
 function saveRoster(){
   try{ localStorage.setItem("studentsRoster", JSON.stringify(STUDENTS)); }catch(e){}
+  try{ Sync.touchDoc("roster"); }catch(e){}
 }
 function getNextId(){
   try{
@@ -1237,6 +1281,8 @@ document.querySelectorAll(".side-item").forEach(btn=>{
     closeSidebar();
     if(btn.dataset.tab === "recap") renderRecap(document.getElementById("recapDate").value);
     if(btn.dataset.tab === "monthly") renderMonthlyRecap(document.getElementById("monthlyDate").value);
+    if(btn.dataset.tab === "keluar") renderKeluarRecap();
+    if(btn.dataset.tab === "settings") { try{ Sync.render(); }catch(e){} }
     if(btn.dataset.tab === "home") renderHome();
     if(btn.dataset.tab === "siswa") renderStudentManageList();
     if(btn.dataset.tab === "scan"){
@@ -1315,6 +1361,7 @@ async function saveAttendance(dateKey, data){
   const key = `absensi:${dateKey}`;
   let localOk = false;
   try{ localStorage.setItem(key, JSON.stringify(data)); localOk = true; }catch(e){ console.error("Gagal menyimpan lokal:", e); }
+  try{ if(localOk) Sync.touchAbs(dateKey, data); }catch(e){}
   if(hasCloudStorage){ try{ await window.storage.set(key, JSON.stringify(data), false); }catch(e){} }
   return localOk;
 }
@@ -1780,7 +1827,9 @@ function saveLogEntry(id, s, note){
   list.push(entry);
   try{ localStorage.setItem(key, JSON.stringify(list)); }catch(e){}
   postToSheet({ jenis: KELUAR_CONFIG.jenis, uid, tanggal: entry.tanggal, waktu: entry.waktu, id, nama: s.name, keterangan: note });
+  try{ Sync.pushKeluar(entry); }catch(e){}
   renderLogToday("keluar");
+  try{ renderKeluarRecap(); }catch(e){}
 }
 function deleteLogEntry(mode, uid){
   const key = `log_${mode}`;
@@ -1789,7 +1838,9 @@ function deleteLogEntry(mode, uid){
   list = list.filter(e => e.uid !== uid);
   try{ localStorage.setItem(key, JSON.stringify(list)); }catch(e){}
   postToSheet({ jenis:"hapus_keluar", uid });
+  try{ Sync.delKeluar(uid); }catch(e){}
   renderLogToday(mode);
+  try{ renderKeluarRecap(); }catch(e){}
   showToast("Catatan dihapus");
 }
 function renderLogToday(mode){
@@ -1814,6 +1865,58 @@ function renderLogToday(mode){
     tbody.appendChild(tr);
   });
 }
+// ---------- rekap keluar kelas (bulanan) ----------
+let lastKeluar = { month:"", logs:[], summary:[] };
+async function renderKeluarRecap(){
+  const inp = document.getElementById("keluarMonth"); if(!inp) return;
+  const month = inp.value || todayKey().slice(0,7);
+  const logs = await getLogs(month);
+  const count = {};
+  logs.forEach(e=>{ const k = e.nama || "-"; count[k] = (count[k]||0) + 1; });
+  // urutan siswa sesuai daftar kelas, lalu nama lain (siswa yang sudah dihapus)
+  const names = STUDENTS.map(s=>s.name);
+  Object.keys(count).forEach(n=>{ if(!names.includes(n)) names.push(n); });
+  const summary = names.map(n=>[n, count[n]||0]);
+  lastKeluar = { month, logs, summary };
+  const sumTotal = logs.length, orang = Object.keys(count).length;
+  document.getElementById("keluarMeta").textContent = `${formatBulanIndo(month)} — ${sumTotal} kali keluar kelas, ${orang} siswa.`;
+  document.getElementById("keluarSumBody").innerHTML = summary.map(([n,c])=>`<tr><td>${escHtml(n)}</td><td>${c}</td></tr>`).join("") || `<tr><td colspan="2">Belum ada siswa.</td></tr>`;
+  document.getElementById("keluarDetailBody").innerHTML = logs.map(e=>`<tr><td>${escHtml(formatTanggalIndo(e.tanggal))}</td><td>${escHtml(e.waktu||"")}</td><td>${escHtml(e.nama||"")}</td><td>${escHtml(e.keterangan||"-")}</td></tr>`).join("") || `<tr><td colspan="4">Belum ada catatan keluar kelas bulan ini.</td></tr>`;
+}
+document.getElementById("keluarMonth").value = todayKey().slice(0,7);
+document.getElementById("keluarMonth").addEventListener("change", renderKeluarRecap);
+document.getElementById("downloadKeluarBtn").addEventListener("click", async ()=>{
+  await renderKeluarRecap();
+  const p = profileView(), { month, logs, summary } = lastKeluar;
+  let csv = `Rekap Keluar Kelas - ${p.kelas} ${p.sekolah}`.trim() + "\n";
+  csv += `Bulan,${csvCell(formatBulanIndo(month))}\n\n`;
+  csv += "Ringkasan per siswa\nNo,Nama,Jumlah Keluar\n";
+  summary.forEach(([n,c],i)=>{ csv += `${i+1},${csvCell(n)},${c}\n`; });
+  csv += `,Total,${logs.length}\n\n`;
+  csv += "Rincian\nNo,Tanggal,Waktu,Nama,Keterangan\n";
+  logs.forEach((e,i)=>{ csv += [i+1, csvCell(formatTanggalIndo(e.tanggal)), e.waktu||"", csvCell(e.nama||""), csvCell(e.keterangan||"-")].join(",") + "\n"; });
+  csv += signatureCsv(5);
+  downloadCSV(`Keluar_Kelas_${slugName(p.kelas)}_${month}.csv`, csv);
+});
+document.getElementById("downloadKeluarXlsxBtn").addEventListener("click", async ()=>{
+  if(typeof XLSX === "undefined"){ showToast("Pustaka Excel belum termuat, cek koneksi internet"); return; }
+  await renderKeluarRecap();
+  const p = profileView(), { month, logs, summary } = lastKeluar;
+  const sum = [
+    [`Rekap Keluar Kelas - ${p.kelas} ${p.sekolah}`.trim()],
+    ["Bulan", formatBulanIndo(month)],
+    ["Wali Kelas", p.guru || "-"],
+    ["Total keluar kelas", logs.length],
+    [],
+    ["No","Nama","Jumlah Keluar"],
+    ...summary.map(([n,c],i)=>[i+1, n, c])
+  ];
+  const det = [ ["No","Tanggal","Waktu","Nama","Keterangan"], ...logs.map((e,i)=>[i+1, formatTanggalIndo(e.tanggal), e.waktu||"", e.nama||"", e.keterangan||"-"]) ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, makeSheet(sum, [5,32,14], true), "Ringkasan");
+  XLSX.utils.book_append_sheet(wb, makeSheet(det, [5,24,8,30,30], true), "Rincian");
+  XLSX.writeFile(wb, `Keluar_Kelas_${slugName(p.kelas)}_${month}.xlsx`);
+});
 function populateManualSelect(mode){
   const sel = document.getElementById(`manualSelect-${mode}`);
   if(!sel) return;
@@ -2771,15 +2874,364 @@ document.getElementById("restoreFile").addEventListener("change", async (ev)=>{
     localStorage.setItem("log_keluar", JSON.stringify(Array.isArray(d.keluar) ? d.keluar : []));
   }catch(e){ showToast("Gagal memulihkan: penyimpanan perangkat penuh"); return; }
   lsSet("lastBackupAt", String(Date.now()));
+  lsSet("syncPushAll", "1");
   showToast("Data dipulihkan");
   setTimeout(()=> location.reload(), 600);
 });
-document.getElementById("resetAllBtn").addEventListener("click", ()=>{
-  if(!confirm("Hapus SEMUA data kelas di perangkat ini dan mulai kelas baru?\n\nUnduh cadangan dulu jika data masih dibutuhkan.")) return;
+document.getElementById("resetAllBtn").addEventListener("click", async ()=>{
+  const sOn = Sync.isOn();
+  if(!confirm("Hapus SEMUA data kelas di perangkat ini dan mulai kelas baru?" + (sOn ? "\n\nPerangkat ini juga akan diputus dari Sinkron Online." : "") + "\n\nUnduh cadangan dulu jika data masih dibutuhkan.")) return;
+  if(sOn) await Sync.leave(true);
   clearClassCache();
   try{ localStorage.removeItem("activeClass"); }catch(e){}
   location.href = location.pathname;
 });
+
+// ---------- sinkron online (Supabase, maks. 2 perangkat per kode) ----------
+const SB_CFG = window.SUPABASE_CONFIG || {};
+const SYNC_OK = !!(SB_CFG.url && SB_CFG.key);
+function expActive(exp){ return exp === "0" || todayKey().replace(/-/g, "") <= String(exp).replace(/^T/, ""); }
+const Sync = (function(){
+  const $ = id => document.getElementById(id);
+  const ls = k => { try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } };
+  const lw = (k, v) => { try{ if(v === "" || v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){} };
+  const norm = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const fmt = c => c.replace(/(.{4})(?=.)/g, "$1-");
+  const MSG = {
+    nf:"Kode sinkron tidak ditemukan. Periksa lagi kodenya.",
+    full:"Kode ini sudah dipakai 2 perangkat. Di perangkat lama, buka Pengaturan > Sinkron Online lalu keluarkan salah satu perangkat.",
+    format:"Format kode tidak benar.", net:"Tidak bisa terhubung ke server. Periksa koneksi internet.",
+    not_member:"Perangkat ini tidak terdaftar di kode tersebut.", toolarge:"Data terlalu besar untuk dikirim."
+  };
+  const errMsg = e => MSG[e] || (e ? "Server menolak permintaan (" + e + "). Periksa pengaturan Supabase." : MSG.net);
+  let room = ls("syncRoom"), busy = false, again = false, appReady = false;
+  let ws = null, wsTopic = "", wsRef = 0, wsTimer = null, hbTimer = null, pollTimer = null, flushTimer = null;
+  const deb = {};
+  const state = { devices:0, last:0, error:"" };
+
+  function hdrs(){
+    const h = { "apikey": SB_CFG.key, "Content-Type": "application/json" };
+    if(!/^sb_/.test(SB_CFG.key)) h["Authorization"] = "Bearer " + SB_CFG.key;
+    return h;
+  }
+  async function rpc(fn, args, timeout){
+    const c = new AbortController(); const t = setTimeout(()=>c.abort(), timeout || 10000);
+    try{
+      const r = await fetch(`${SB_CFG.url.replace(/\/+$/, "")}/rest/v1/rpc/${fn}`, { method:"POST", headers:hdrs(), body:JSON.stringify(args), signal:c.signal });
+      if(!r.ok) return { ok:false, err:"http" + r.status };
+      return await r.json();
+    }catch(e){ return { ok:false, err:"net" }; }
+    finally{ clearTimeout(t); }
+  }
+  const me = () => deviceCode();
+  function label(){
+    const ua = navigator.userAgent;
+    return /iPhone|iPad|iPod/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "HP/Tablet Android" : /Windows/.test(ua) ? "Laptop/PC Windows" : /Mac/.test(ua) ? "Mac" : "Perangkat";
+  }
+  function genRoomCode(){
+    const ch = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", a = new Uint32Array(12); crypto.getRandomValues(a);
+    let t = ""; for(let i=0;i<12;i++) t += ch[a[i] % ch.length]; return t;
+  }
+  function isLinked(){ return !!(licenseInfo && licenseInfo.linked); }
+
+  // ----- antrean kirim (tahan offline) -----
+  function getQ(){ try{ return JSON.parse(ls("syncQueue") || "{}"); }catch(e){ return {}; } }
+  function setQ(q){ lw("syncQueue", Object.keys(q).length ? JSON.stringify(q) : ""); }
+  function enqueue(k, v, merge, deleted){
+    if(!room) return;
+    const q = getQ(), old = q[k];
+    if(old && merge && !deleted && old.merge && old.v) v = { ...old.v, ...v };
+    q[k] = { k, v, merge:!!merge, deleted:!!deleted };
+    setQ(q); scheduleFlush();
+  }
+  function scheduleFlush(ms){ clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms || 400); }
+  async function flush(){
+    if(!room) return true;
+    const q = getQ(), items = Object.values(q);
+    if(!items.length) return true;
+    const r = await rpc("push_items", { p_code:room, p_device:me(), p_items:items });
+    if(r && r.ok){
+      const cur = getQ();
+      items.forEach(i=>{ if(JSON.stringify(cur[i.k]) === JSON.stringify(i)) delete cur[i.k]; });
+      setQ(cur); state.error = ""; broadcast(); return true;
+    }
+    handleErr(r); return false;
+  }
+  function handleErr(r){
+    const e = r && r.err;
+    if(e === "not_member" || e === "nf"){ dropLocal("Perangkat ini sudah dikeluarkan dari Sinkron Online."); return; }
+    state.error = errMsg(e); renderStatus();
+  }
+  function dropLocal(msg){
+    const wasLinked = !!ls("licLinked");
+    closeWs(); room = ""; lw("syncRoom", ""); lw("syncCursor", ""); lw("syncQueue", ""); lw("licLinked", "");
+    if(msg) showToast(msg);
+    if(wasLinked){ setTimeout(()=>location.reload(), 900); return; }
+    render();
+  }
+
+  // ----- hook dari aplikasi -----
+  function touchAbs(dateKey, data){ if(room) enqueue("abs:" + dateKey, data, true, false); }
+  function touchDoc(name){
+    if(!room) return;
+    clearTimeout(deb[name]);
+    deb[name] = setTimeout(()=>{
+      if(name === "profile"){ if(PROFILE) enqueue("profile", PROFILE, false, false); }
+      else enqueue("roster", { list:STUDENTS, nextId:getNextId() }, false, false);
+    }, 300);
+  }
+  function pushKeluar(e){ if(e && e.uid) enqueue("keluar:" + e.uid, e, false, false); }
+  function delKeluar(uid){ enqueue("keluar:" + uid, null, false, true); }
+  function pushAllLocal(){
+    if(!room) return;
+    if(PROFILE) enqueue("profile", PROFILE, false, false);
+    if(STUDENTS.length) enqueue("roster", { list:STUDENTS, nextId:getNextId() }, false, false);
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const k = localStorage.key(i);
+        if(k && k.startsWith("absensi:")){ try{ enqueue("abs:" + k.slice(8), JSON.parse(localStorage.getItem(k) || "{}"), true, false); }catch(e){} }
+      }
+      JSON.parse(ls("log_keluar") || "[]").forEach(pushKeluar);
+    }catch(e){}
+    scheduleFlush(50);
+  }
+
+  // ----- ambil perubahan -----
+  function apply(items){
+    const ch = {}; let logs = null;
+    items.forEach(it=>{
+      const k = it.k || "";
+      if(k === "profile" && it.v && it.v.kelas){
+        lw("classProfile", JSON.stringify(it.v)); PROFILE = it.v; if(it.v.prefix) CODE_PREFIX = it.v.prefix; ch.profile = 1;
+      }else if(k === "roster" && it.v && Array.isArray(it.v.list)){
+        STUDENTS = it.v.list; lw("studentsRoster", JSON.stringify(STUDENTS));
+        lw("nextStudentId", String(it.v.nextId || (STUDENTS.reduce((m,s)=>Math.max(m,s.id),0) + 1))); ch.roster = 1;
+      }else if(k.startsWith("abs:") && it.v){
+        const d = k.slice(4); let cur = {};
+        try{ cur = JSON.parse(ls("absensi:" + d) || "{}"); }catch(e){}
+        const m = { ...cur, ...it.v }; lw("absensi:" + d, JSON.stringify(m));
+        if(d === todayKey()) currentAttendance = { ...m };
+        ch.abs = 1;
+      }else if(k.startsWith("keluar:")){
+        if(!logs){ try{ logs = JSON.parse(ls("log_keluar") || "[]"); }catch(e){ logs = []; } }
+        const uid = k.slice(7), i = logs.findIndex(x=>x.uid === uid);
+        if(it.deleted){ if(i >= 0) logs.splice(i, 1); }
+        else if(it.v && i < 0) logs.push(it.v);
+        ch.keluar = 1;
+      }
+    });
+    if(logs) lw("log_keluar", JSON.stringify(logs));
+    return Object.keys(ch).length ? ch : null;
+  }
+  function refreshAfterSync(ch){
+    try{ applyProfile(); }catch(e){}
+    if(ch.roster){ try{ afterRosterChange(); }catch(e){} }
+    if(ch.abs){ try{ renderProgress(); renderManualGrid(); }catch(e){} }
+    try{ renderHome(); }catch(e){}
+    if(ch.keluar){ try{ renderLogToday("keluar"); renderKeluarRecap(); }catch(e){} }
+    const act = document.querySelector(".side-item.active"), tab = act && act.dataset.tab;
+    try{
+      if(tab === "recap") renderRecap(document.getElementById("recapDate").value);
+      if(tab === "monthly") renderMonthlyRecap(document.getElementById("monthlyDate").value);
+    }catch(e){}
+  }
+  function updateExp(exp){
+    if(!isLinked() || !exp || licenseInfo.exp === exp) return;
+    licenseInfo.exp = exp; licenseInfo.trial = exp[0] === "T";
+    lw("licLinked", JSON.stringify({ room, exp }));
+    const li = $("licenseInfo"); if(li) li.textContent = licenseText(licenseInfo);
+    try{ renderNotices(); }catch(e){}
+  }
+  async function pull(all){
+    if(!room) return;
+    if(busy){ again = true; return; }
+    busy = true;
+    try{
+      await flush();
+      if(!room) return;
+      const r = await rpc("pull_items", { p_code:room, p_device:me(), p_since: all ? null : (ls("syncCursor") || null) });
+      if(!r || !r.ok){ handleErr(r); return; }
+      state.error = ""; state.last = Date.now(); state.devices = r.devices || 0;
+      updateExp(r.exp);
+      const ch = apply(r.items || []);
+      if(r.cursor) lw("syncCursor", r.cursor);
+      if(ch && appReady) refreshAfterSync(ch);
+      render();
+    }finally{
+      busy = false;
+      if(again){ again = false; pull(); }
+    }
+  }
+
+  // ----- realtime (Supabase Realtime Broadcast, tanpa pustaka) -----
+  async function connectWs(){
+    if(!room || ws) return;
+    try{
+      const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("absen:" + room));
+      wsTopic = "realtime:absen-" + [...new Uint8Array(h)].slice(0,10).map(x=>x.toString(16).padStart(2,"0")).join("");
+    }catch(e){ return; }
+    let sock;
+    try{ sock = new WebSocket(SB_CFG.url.replace(/^http/, "ws").replace(/\/+$/, "") + "/realtime/v1/websocket?apikey=" + encodeURIComponent(SB_CFG.key) + "&vsn=1.0.0"); }
+    catch(e){ return; }
+    ws = sock;
+    const send = (topic, event, payload) => { try{ sock.send(JSON.stringify({ topic, event, payload, ref:String(++wsRef) })); }catch(e){} };
+    sock.onopen = ()=>{
+      send(wsTopic, "phx_join", { config:{ broadcast:{ self:false, ack:false }, presence:{ key:"" }, private:false } });
+      hbTimer = setInterval(()=> send("phoenix", "heartbeat", {}), 25000);
+    };
+    sock.onmessage = (m)=>{
+      try{
+        const d = JSON.parse(m.data);
+        if(d.event === "broadcast" && d.payload && d.payload.event === "changed" && !(d.payload.payload && d.payload.payload.from === me())) pull();
+      }catch(e){}
+    };
+    sock.onclose = ()=>{ clearInterval(hbTimer); if(ws === sock) ws = null; if(room) wsTimer = setTimeout(connectWs, 5000); };
+    sock.onerror = ()=>{ try{ sock.close(); }catch(e){} };
+  }
+  function closeWs(){ clearTimeout(wsTimer); clearInterval(hbTimer); const s = ws; ws = null; try{ if(s) s.close(); }catch(e){} }
+  function broadcast(){
+    if(ws && ws.readyState === 1){
+      try{ ws.send(JSON.stringify({ topic:wsTopic, event:"broadcast", payload:{ type:"broadcast", event:"changed", payload:{ from:me() } }, ref:String(++wsRef) })); }catch(e){}
+    }
+  }
+  function startPolling(){
+    if(pollTimer) return;
+    pollTimer = setInterval(()=>{ if(room && document.visibilityState === "visible") pull(); }, 15000);
+    document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState === "visible") pull(); });
+    window.addEventListener("online", ()=> pull());
+  }
+
+  // ----- aksi -----
+  async function enable(){
+    const code = genRoomCode();
+    const r = await rpc("create_room", { p_code:code, p_device:me(), p_exp: licenseInfo ? licenseInfo.exp : "0", p_label:label() });
+    if(!r || !r.ok) return { ok:false, msg:errMsg(r && r.err) };
+    room = code; lw("syncRoom", code); lw("syncCursor", ""); lw("syncQueue", "");
+    pushAllLocal(); await flush(); connectWs(); startPolling(); render();
+    return { ok:true, code };
+  }
+  async function joinRoom(raw){
+    const code = norm(raw);
+    if(code.length !== 12) return { ok:false, msg:"Kode sinkron harus 12 huruf/angka." };
+    const r = await rpc("join_room", { p_code:code, p_device:me(), p_label:label() });
+    if(!r || !r.ok) return { ok:false, msg:errMsg(r && r.err) };
+    return { ok:true, code, exp:r.exp };
+  }
+  async function takeOver(code){
+    clearClassCache(); lw("syncCursor", ""); lw("syncQueue", "");
+    room = code; lw("syncRoom", code);
+    await pull(true);
+    location.reload();
+  }
+  async function joinFromGate(raw){
+    const j = await joinRoom(raw);
+    if(!j.ok) return j;
+    if(!expActive(j.exp)) return { ok:false, msg:"Masa berlaku lisensi di perangkat utama sudah habis." };
+    lw("licLinked", JSON.stringify({ room:j.code, exp:j.exp }));
+    await takeOver(j.code);
+    return { ok:true };
+  }
+  async function joinFromSettings(raw){
+    if(!confirm("Sambungkan perangkat ini ke kode tersebut?\n\nData kelas di perangkat ini akan DIGANTI dengan data dari perangkat lain. Unduh cadangan dulu jika perlu.")) return { ok:false, msg:"" };
+    const j = await joinRoom(raw);
+    if(!j.ok) return j;
+    await takeOver(j.code);
+    return { ok:true };
+  }
+  async function checkLinked(){
+    let lk = null; try{ lk = JSON.parse(ls("licLinked") || "null"); }catch(e){}
+    if(!lk || !lk.room || !SYNC_OK) return { ok:false };
+    let exp = lk.exp;
+    const r = await rpc("check_member", { p_code:lk.room, p_device:me() }, 5000);
+    if(r && r.ok){ exp = r.exp; }
+    else if(r && (r.err === "not_member" || r.err === "nf")){
+      lw("licLinked", ""); lw("syncRoom", ""); lw("syncCursor", ""); lw("syncQueue", ""); room = "";
+      return { ok:false, note:"Perangkat ini sudah tidak tersambung ke lisensi perangkat utama. Sambungkan lagi dengan kode, atau pilih paket di bawah." };
+    }
+    if(!expActive(exp)) return { ok:false, note:"Masa berlaku lisensi perangkat utama sudah habis. Perpanjang di perangkat utama, lalu buka ulang aplikasi ini." };
+    lw("licLinked", JSON.stringify({ room:lk.room, exp }));
+    return { ok:true, info:{ ok:true, exp, trial: exp[0] === "T", linked:true } };
+  }
+  async function leave(silent){
+    if(!room) return;
+    if(!silent && !confirm("Putuskan perangkat ini dari Sinkron Online?" + (isLinked() ? "\n\nPerangkat ini juga akan kehilangan lisensi dari perangkat utama." : "") + "\n\nData di perangkat ini tetap tersimpan.")) return;
+    await rpc("remove_device", { p_code:room, p_device:me(), p_target:me() });
+    const wasLinked = !!ls("licLinked");
+    closeWs(); room = ""; lw("syncRoom", ""); lw("syncCursor", ""); lw("syncQueue", ""); lw("licLinked", "");
+    if(wasLinked && !silent){ location.reload(); return; }
+    render();
+  }
+  async function removeOther(dev){
+    if(!confirm("Keluarkan perangkat ini dari Sinkron Online?")) return;
+    const r = await rpc("remove_device", { p_code:room, p_device:me(), p_target:dev });
+    $("syncMsg").textContent = r && r.ok ? "Perangkat dikeluarkan. Slot kosong bisa dipakai perangkat baru." : errMsg(r && r.err);
+    renderDevices();
+  }
+  function syncExp(){
+    if(room && !isLinked() && licenseInfo) rpc("set_exp", { p_code:room, p_device:me(), p_exp:licenseInfo.exp });
+  }
+
+  // ----- tampilan Pengaturan -----
+  const hhmm = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")} ${String(d.getHours()).padStart(2,"0")}.${String(d.getMinutes()).padStart(2,"0")}`; };
+  function renderStatus(){
+    const el = $("syncStatus"); if(!el) return;
+    const pending = Object.keys(getQ()).length;
+    el.textContent = state.error ? "Gagal sinkron: " + state.error
+      : `Terhubung · ${state.devices || "?"}/2 perangkat${state.last ? " · sinkron terakhir " + hhmm(state.last) : ""}${pending ? " · " + pending + " perubahan menunggu dikirim" : ""}`;
+  }
+  async function renderDevices(){
+    const box = $("syncDevices"); if(!box || !room) return;
+    const r = await rpc("list_devices", { p_code:room, p_device:me() });
+    if(!r || !r.ok){ box.textContent = ""; return; }
+    state.devices = r.devices.length;
+    box.innerHTML = r.devices.map(d=>`<div style="display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px dashed var(--line); font-size:14px;"><div style="flex:1;"><b>${escHtml(d.label || "Perangkat")}</b>${d.me ? " (perangkat ini)" : ""}<br><span style="font-size:12px; color:var(--muted);">aktif ${hhmm(d.last_seen)}</span></div>${d.me ? "" : `<button class="btn-danger" data-dev="${escHtml(d.device)}">Keluarkan</button>`}</div>`).join("");
+    box.querySelectorAll("button[data-dev]").forEach(b=> b.addEventListener("click", ()=> removeOther(b.dataset.dev)));
+    renderStatus();
+  }
+  function render(){
+    const card = $("syncCard"); if(!card) return;
+    card.style.display = SYNC_OK ? "" : "none";
+    if(!SYNC_OK) return;
+    $("syncOff").style.display = room ? "none" : "";
+    $("syncOn").style.display = room ? "" : "none";
+    if(room){
+      $("syncCodeShow").value = fmt(room);
+      renderStatus();
+      const p = document.getElementById("panel-settings");
+      if(p && p.classList.contains("active")) renderDevices();
+    }
+  }
+  function init(){
+    if(!$("syncCard")) return;
+    $("syncEnableBtn").addEventListener("click", async ()=>{
+      $("syncMsg").textContent = "Mengaktifkan...";
+      const r = await enable();
+      $("syncMsg").textContent = r.ok ? "Sinkron aktif. Masukkan kode di atas pada perangkat kedua (Pengaturan > Sinkron Online, atau layar aktivasi)." : r.msg;
+    });
+    $("syncJoinBtn").addEventListener("click", async ()=>{
+      $("syncMsg").textContent = "Menyambungkan...";
+      const r = await joinFromSettings($("syncJoinInput").value);
+      $("syncMsg").textContent = r.ok ? "" : r.msg;
+    });
+    $("syncCopyBtn").addEventListener("click", async ()=>{
+      try{ await navigator.clipboard.writeText(fmt(room)); $("syncMsg").textContent = "Kode disalin."; }
+      catch(e){ $("syncCodeShow").select(); document.execCommand("copy"); $("syncMsg").textContent = "Kode disalin."; }
+    });
+    $("syncNowBtn").addEventListener("click", async ()=>{ $("syncMsg").textContent = "Menyinkronkan..."; await pull(); $("syncMsg").textContent = state.error ? "" : "Selesai."; });
+    $("syncLeaveBtn").addEventListener("click", ()=> leave(false));
+  }
+  async function start(){
+    appReady = true; init(); render();
+    if(!SYNC_OK || !room) return;
+    const m = await rpc("check_member", { p_code:room, p_device:me() }, 8000);
+    if(m && !m.ok && (m.err === "not_member" || m.err === "nf")){ dropLocal("Perangkat ini sudah dikeluarkan dari Sinkron Online."); return; }
+    if(m && m.ok) syncExp();
+    if(ls("syncPushAll") === "1"){ pushAllLocal(); lw("syncPushAll", ""); }
+    await pull();
+    connectWs(); startPolling();
+  }
+  return { start, render, touchAbs, touchDoc, pushKeluar, delKeluar, syncExp, checkLinked, joinFromGate, leave, isOn: ()=>!!room, _pull:pull };
+})();
 
 // ---------- lisensi (kunci izin dari pembuat aplikasi) ----------
 const LICENSE_WA = "6285251029809";
@@ -2830,15 +3282,21 @@ async function verifyLicenseKey(key, code){
 }
 function licenseText(info){
   if(!info || !info.ok) return "";
-  if(info.exp === "0") return "Lisensi aktif · selamanya";
+  const pre = info.linked ? "Lisensi terhubung ke perangkat utama" : "Lisensi " + (info.trial ? "percobaan gratis" : "aktif");
+  if(info.exp === "0") return pre + " · selamanya";
   const t = info.exp.replace(/^T/, "");
-  return `Lisensi ${info.trial ? "percobaan gratis" : "aktif"} sampai ${t.slice(6)}-${t.slice(4,6)}-${t.slice(0,4)}`;
+  return `${pre} sampai ${t.slice(6)}-${t.slice(4,6)}-${t.slice(0,4)}`;
 }
 async function licenseGate(){
   const code = deviceCode();
   let saved = "";
   try{ saved = localStorage.getItem("licKey") || ""; }catch(e){}
   let expiredNote = "";
+  if(!saved){
+    const lk = await Sync.checkLinked();
+    if(lk.ok){ licenseInfo = lk.info; return; }
+    if(lk.note) expiredNote = lk.note;
+  }
   if(saved){
     const r = await verifyLicenseKey(saved, code);
     if(r.ok){ licenseInfo = r; return; }
@@ -2878,6 +3336,14 @@ async function licenseGate(){
     const teks = `Halo, saya ingin mengaktifkan aplikasi Absen Sekolah.${nama ? "\nNama: " + nama : ""}\nPaket: ${pl.nama}${pl.harga ? " (" + rupiah(pl.harga) + ")" : ""}${bayar}\nKode Permintaan: ${fmtCode(code)}`;
     window.open(`https://wa.me/${LICENSE_WA}?text=${encodeURIComponent(teks)}`, "_blank");
   });
+  if(SYNC_OK){
+    $("licJoinBox").style.display = "block";
+    $("licJoinBtn").addEventListener("click", async ()=>{
+      $("licMsg").textContent = "Menyambungkan...";
+      const r = await Sync.joinFromGate($("licJoinInput").value);
+      if(!r.ok) $("licMsg").textContent = r.msg;
+    });
+  }
   return new Promise(resolve=>{
     $("licActivateBtn").addEventListener("click", async ()=>{
       const key = $("licKeyInput").value;
@@ -2962,6 +3428,7 @@ document.getElementById("homeNotices").addEventListener("click", (e)=>{
 
 // ---------- perpanjang lisensi tanpa menunggu habis ----------
 function openRenew(){
+  if(licenseInfo && licenseInfo.linked){ showToast("Perpanjangan dilakukan di perangkat utama. Perangkat ini ikut otomatis."); return; }
   const $ = id => document.getElementById(id);
   const left = licDaysLeft(licenseInfo);
   $("renewCur").textContent = licenseText(licenseInfo) + (left !== null ? ` (sisa ${Math.max(left,0)} hari)` : "") + ". Kunci baru akan menggantikan kunci lama jika masa berlakunya lebih panjang.";
@@ -2998,6 +3465,7 @@ function openRenew(){
     lsSet("licKey", key.replace(/\s+/g, ""));
     if(r.trial) lsSet("licTrialUsed", "1");
     licenseInfo = r;
+    try{ Sync.syncExp(); }catch(e){}
     const li = $("licenseInfo"); if(li) li.textContent = licenseText(r);
     $("renewOverlay").classList.remove("open");
     renderNotices();
@@ -3012,6 +3480,7 @@ licenseGate().then(()=>{
   applyProfile();
   initApp();
   bootClass();
+  try{ Sync.start(); }catch(e){ console.error(e); }
 });
 } catch(err) {
   console.error("Aplikasi gagal memuat sepenuhnya:", err);

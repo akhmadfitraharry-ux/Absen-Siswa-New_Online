@@ -326,6 +326,21 @@
   .sum-chip{ flex:1; min-width:70px; border-radius:12px; padding:12px 8px; text-align:center; color:#fff; }
   .sum-chip .n{ font-family:'JetBrains Mono',monospace; font-size:21px; font-weight:700; display:block; }
   .sum-chip .l{ font-size:12px; opacity:.9; }
+  .rs-card{ background:var(--card, #fff); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .rs-school{ text-align:center; font-weight:800; font-size:16px; }
+  .rs-sub{ text-align:center; font-size:12.5px; color:var(--muted); margin:2px 0 6px; }
+  .rs-title{ text-align:center; font-weight:800; font-size:14px; margin:6px 0 12px; letter-spacing:.3px; }
+  .rs-wrap{ overflow-x:auto; }
+  table.rs{ border-collapse:collapse; width:100%; font-size:13px; }
+  table.rs th, table.rs td{ border:1px solid var(--line); padding:6px 7px; white-space:nowrap; text-align:center; }
+  table.rs th{ background:rgba(120,120,160,.12); font-weight:700; }
+  table.rs td.nm{ text-align:left; }
+  table.rs td.low{ color:#c0392b; font-weight:700; }
+  .rs-foot{ font-size:12.5px; margin:10px 0 2px; }
+  .rs-note{ font-size:11.5px; color:var(--muted); margin:0 0 4px; }
+  .rs-sign{ display:flex; justify-content:space-between; gap:12px; margin-top:22px; font-size:13px; }
+  .rs-sign > div{ text-align:center; min-width:150px; }
+  .rs-sign .sp{ height:54px; }
   table.recap{ width:100%; border-collapse:collapse; }
   table.recap th{ text-align:left; font-size:12.5px; color:var(--muted); padding:8px 5px; border-bottom:1px solid var(--line); }
   table.recap td{ padding:11px 5px; font-size:14.5px; border-bottom:1px dashed var(--line); }
@@ -606,22 +621,23 @@
   <!-- MONTHLY RECAP TAB -->
   <section class="panel" id="panel-monthly">
     <div class="recap-head">
-      <h3>Rekap bulanan</h3>
-      <input type="month" id="monthlyDate">
+      <h3>Rekap Absensi</h3>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+      <select id="recapPeriod" class="text-input" style="flex:1; min-width:210px; margin:0;"></select>
+      <input type="month" id="monthlyDate" style="flex:1; min-width:150px;">
     </div>
     <p class="scan-hint" id="monthlyMeta" style="text-align:left; margin:-6px 0 14px;"></p>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-      <button class="btn-primary" id="downloadMonthlyBtn">Unduh rekap (CSV)</button>
+      <button class="btn-primary" id="printRecapBtn" style="background:#e08a00;">Cetak (landscape)</button>
       <button class="btn-primary" id="downloadMonthlyXlsxBtn">Unduh Excel (.xlsx)</button>
+      <button class="btn-primary" id="downloadMonthlyBtn" style="background:#555;">Unduh CSV</button>
       <button class="btn-primary sheets-only" id="makeSheetRekapBtn" style="background:#555;">Buat Rekap di Google Sheets</button>
       <button class="btn-primary" id="downloadYearBtn" style="background:#555;">Unduh Rekap Semua Bulan (Excel)</button>
     </div>
     <p class="recap-hint" id="rekapSheetMsg" style="display:none;"></p>
     <div class="summary-row" id="monthlySummaryRow"></div>
-    <table class="recap">
-      <thead><tr><th>No</th><th>Nama</th><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Alpa</th></tr></thead>
-      <tbody id="monthlyBody"></tbody>
-    </table>
+    <div id="recapSheet" class="rs-card"></div>
   </section>
 
   <!-- SETTINGS TAB -->
@@ -813,6 +829,12 @@
     <input type="text" id="setupSekolah" class="text-input" placeholder="contoh: SD Negeri 1 Contoh">
     <label class="setup-label">Nama guru / wali kelas</label>
     <input type="text" id="setupGuru" class="text-input" placeholder="contoh: Siti Aminah, S.Pd">
+    <label class="setup-label">NIP guru (untuk tanda tangan rekap, opsional)</label>
+    <input type="text" id="setupNipGuru" class="text-input" placeholder="contoh: 19950504 202221 1 002">
+    <label class="setup-label">Nama kepala sekolah (untuk tanda tangan rekap, opsional)</label>
+    <input type="text" id="setupKepsek" class="text-input" placeholder="contoh: Endah Dwi Sulistiyani, S.Pd">
+    <label class="setup-label">NIP kepala sekolah (opsional)</label>
+    <input type="text" id="setupNipKepsek" class="text-input" placeholder="contoh: 198604112019032008">
     <label class="setup-label">Sapaan di Beranda (opsional)</label>
     <input type="text" id="setupSapaan" class="text-input" placeholder="contoh: Ibu Siti">
     <label class="setup-label">Kota (untuk cuaca, opsional)</label>
@@ -2172,87 +2194,132 @@ document.getElementById("fillAllHadirBtn").addEventListener("click", async ()=>{
   renderRecap(dk); decorateCalendar();
 });
 
-// ---------- monthly recap ----------
-let lastMonthlyPerStudent = {};
-let lastMonthlyKey = "";
-async function renderMonthlyRecap(monthKey){
-  lastMonthlyKey = monthKey;
-  const body = document.getElementById("monthlyBody");
-  const summary = document.getElementById("monthlySummaryRow");
-  const meta = document.getElementById("monthlyMeta");
-  body.innerHTML = ""; summary.innerHTML = ""; meta.textContent = "Memuat data bulan ini...";
-
-  let dayKeys = [];
-  try{
-    const allKeys = await listDateKeys("absensi:");
-    dayKeys = allKeys.filter(k => k.slice(8,15) === monthKey);
-  }catch(e){ dayKeys = []; }
-
-  const perStudent = {};
-  STUDENTS.forEach(s => perStudent[s.id] = { hadir:0, izin:0, sakit:0, alpa:0 });
-  const totals = { hadir:0, izin:0, sakit:0, alpa:0 };
-
-  for(const key of dayKeys){
-    try{
-      let data = {};
-      const local = localStorage.getItem(key);
-      if(local){ data = JSON.parse(local); }
-      else if(hasCloudStorage){
-        const res = await window.storage.get(key, false);
-        data = res && res.value ? JSON.parse(res.value) : {};
-      }
-      Object.keys(data).forEach(id=>{
-        const st = data[id];
-        if(perStudent[id] && STATUS[st]){ perStudent[id][st]++; totals[st]++; }
-      });
-    }catch(e){}
-  }
-
-  const sheetRows = await fetchFromSheet({ bulan: monthKey });
-  let remoteDayCount = 0;
-  if(sheetRows){
-    const perDay = {};
-    sheetRows.forEach(r=>{
-      if(!STATUS[r.status]) return;
-      perDay[r.tanggal] = perDay[r.tanggal] || {};
-      perDay[r.tanggal][r.id] = r.status;
-    });
-    remoteDayCount = Object.keys(perDay).length;
-    if(Object.keys(perDay).length){
-      STUDENTS.forEach(s => perStudent[s.id] = { hadir:0, izin:0, sakit:0, alpa:0 });
-      totals.hadir = totals.izin = totals.sakit = totals.alpa = 0;
-      Object.keys(perDay).forEach(day=>{
-        Object.keys(perDay[day]).forEach(id=>{
-          const st = perDay[day][id];
-          if(perStudent[id]){ perStudent[id][st]++; totals[st]++; }
-        });
-      });
-    }
-  }
-
-  const dayCount = Math.max(dayKeys.length, remoteDayCount);
-  meta.textContent = dayCount ? `${dayCount} hari absen tercatat pada bulan ini` : "Belum ada absen tercatat pada bulan ini";
-  lastMonthlyPerStudent = perStudent;
-
-  [
-    {l:"Hadir", n:totals.hadir, c:STATUS_HEX.hadir},
-    {l:"Izin", n:totals.izin, c:STATUS_HEX.izin},
-    {l:"Sakit", n:totals.sakit, c:STATUS_HEX.sakit},
-    {l:"Alpa", n:totals.alpa, c:STATUS_HEX.alpa},
-  ].forEach(ch=>{
-    const div = document.createElement("div");
-    div.className = "sum-chip"; div.style.background = ch.c;
-    div.innerHTML = `<span class="n">${ch.n}</span><span class="l">${ch.l}</span>`;
-    summary.appendChild(div);
+// ---------- rekap bulanan / semester ----------
+const BULAN_SHORT = ["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+let lastRecapModel = null;
+function taOfMonth(mk){ const y = +mk.slice(0,4), m = +mk.slice(5,7); return m >= 7 ? y : y - 1; }
+function currentPeriodValue(){ const mk = todayKey().slice(0,7); return `S:${taOfMonth(mk)}:${+mk.slice(5,7) >= 7 ? 1 : 2}`; }
+async function refreshPeriodOptions(){
+  const sel = document.getElementById("recapPeriod"), keep = sel.value;
+  const tas = new Set([taOfMonth(todayKey().slice(0,7))]);
+  try{ (await listDateKeys("absensi:")).forEach(k=> tas.add(taOfMonth(k.slice(8,15)))); }catch(e){}
+  const list = [...tas].sort((a,b)=>b-a);
+  let html = `<option value="month">Per Bulan</option>`;
+  list.forEach(t=>{
+    html += `<option value="S:${t}:1">Semester Ganjil TA ${t}/${t+1}</option><option value="S:${t}:2">Semester Genap TA ${t}/${t+1}</option>`;
   });
-
-  STUDENTS.forEach((s,i)=>{
-    const c = perStudent[s.id];
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${i+1}</td><td>${s.name}</td><td>${c.hadir}</td><td>${c.izin}</td><td>${c.sakit}</td><td>${c.alpa}</td>`;
-    body.appendChild(tr);
-  });
+  sel.innerHTML = html;
+  sel.value = [...sel.options].some(o=>o.value===keep) ? keep : "month";
 }
+function curPeriod(){
+  const v = document.getElementById("recapPeriod").value || "month";
+  if(v === "month") return { type:"month", key: document.getElementById("monthlyDate").value || todayKey().slice(0,7) };
+  const [, ta, sem] = v.split(":"); return { type:"sem", ta:+ta, sem:+sem };
+}
+function periodMonths(p){
+  if(p.type === "month") return [p.key];
+  const out = [];
+  for(let i=0;i<6;i++) out.push(p.sem === 1 ? `${p.ta}-${String(7+i).padStart(2,"0")}` : `${p.ta+1}-${String(1+i).padStart(2,"0")}`);
+  return out;
+}
+async function loadDaysFor(months){
+  const days = {};
+  const keys = await listDateKeys("absensi:");
+  for(const k of keys){
+    if(!months.includes(k.slice(8,15))) continue;
+    let data = {};
+    try{
+      const loc = localStorage.getItem(k);
+      if(loc) data = JSON.parse(loc);
+      else if(hasCloudStorage){ const res = await window.storage.get(k, false); data = res && res.value ? JSON.parse(res.value) : {}; }
+    }catch(e){}
+    days[k.slice(8)] = data;
+  }
+  return days;
+}
+async function buildRecapModel(per){
+  const months = periodMonths(per), p = profileView();
+  const days = await loadDaysFor(months);
+  const effDays = Object.keys(days).filter(d=> Object.keys(days[d]).some(id=> STATUS[days[d][id]]));
+  const effBy = {}; months.forEach(m=> effBy[m] = 0);
+  effDays.forEach(d=> effBy[d.slice(0,7)]++);
+  const eff = effDays.length;
+  const rows = STUDENTS.map((s,i)=>{
+    const pm = {}; months.forEach(m=> pm[m] = 0);
+    const t = { h:0, s:0, i:0, a:0 };
+    effDays.forEach(d=>{
+      const st = days[d][s.id];
+      const k = st === "hadir" ? "h" : st === "sakit" ? "s" : st === "izin" ? "i" : "a";   // tidak tercatat = alpa
+      t[k]++; if(k === "h") pm[d.slice(0,7)]++;
+    });
+    return {
+      no:i+1, name:s.name, t,
+      mp: months.map(m=> effBy[m] ? Math.round(pm[m] / effBy[m] * 100) : null),
+      pct: eff ? Math.round(t.h / eff * 100) : 0
+    };
+  });
+  const ta = per.type === "sem" ? per.ta : taOfMonth(per.key);
+  const semName = per.type === "sem" ? (per.sem === 1 ? "Ganjil" : "Genap") : (+per.key.slice(5,7) >= 7 ? "Ganjil" : "Genap");
+  return {
+    per, months, rows, eff,
+    labels: months.map(m=> BULAN_SHORT[+m.slice(5,7)-1]),
+    school: p.sekolah || "",
+    line2: `Guru: ${p.guru || "-"} • ${p.kelas}${per.type === "month" ? " • " + formatBulanIndo(per.key) : ""} • TA ${ta}/${ta+1} (${semName})`,
+    title: per.type === "sem" ? `REKAP ABSENSI SEMESTER ${semName.toUpperCase()}` : `REKAP ABSENSI BULAN ${formatBulanIndo(per.key).toUpperCase()}`,
+    footLabel: per.type === "sem" ? "Hari efektif tercatat satu semester" : "Hari efektif tercatat satu bulan"
+  };
+}
+function recapAoa(m){
+  const sem = m.per.type === "sem";
+  const head = ["No","Nama", ...(sem ? m.labels.map(l=>l + " %") : []), "H","S","I","A","% Hadir"];
+  const out = [[m.school], [m.line2], [m.title], [], head];
+  m.rows.forEach(r=> out.push([r.no, r.name, ...(sem ? r.mp.map(v=> v === null ? "-" : v + "%") : []), r.t.h, r.t.s, r.t.i, r.t.a, r.pct + "%"]));
+  out.push([], [`${m.footLabel}: ${m.eff}`], ["Siswa yang tidak tercatat pada hari efektif dihitung Alpa."]);
+  return { aoa: out, widths: [5, 32, ...(sem ? m.labels.map(()=>7) : []), 6, 6, 6, 6, 10] };
+}
+function recapHtml(m){
+  const sem = m.per.type === "sem", p = profileView();
+  const th = ["No","Nama", ...(sem ? m.labels.map(l=>l + " %") : []), "H","S","I","A","% Hadir"].map(t=>`<th>${escHtml(t)}</th>`).join("");
+  const body = m.rows.map(r=>`<tr><td>${r.no}</td><td class="nm">${escHtml(r.name)}</td>${sem ? r.mp.map(v=>`<td class="${v !== null && v < 75 ? "low" : ""}">${v === null ? "-" : v + "%"}</td>`).join("") : ""}<td>${r.t.h}</td><td>${r.t.s}</td><td>${r.t.i}</td><td>${r.t.a}</td><td class="${r.pct < 75 ? "low" : ""}"><b>${r.pct}%</b></td></tr>`).join("");
+  const nip = x => x ? `<br>NIP. ${escHtml(x)}` : "";
+  return `<div class="rs-school">${escHtml(m.school)}</div><div class="rs-sub">${escHtml(m.line2)}</div><div class="rs-title">${escHtml(m.title)}</div>
+<div class="rs-wrap"><table class="rs"><thead><tr>${th}</tr></thead><tbody>${body || `<tr><td colspan="9">Belum ada siswa.</td></tr>`}</tbody></table></div>
+<div class="rs-foot">${escHtml(m.footLabel)}: <b>${m.eff}</b></div><div class="rs-note">Siswa yang tidak tercatat pada hari efektif dihitung Alpa. Persentase merah: di bawah 75%.</div>
+<div class="rs-sign"><div>Mengetahui,<br>Kepala Sekolah<div class="sp"></div><b>${escHtml(p.kepsek || "( ........................ )")}</b>${nip(p.nipKepsek)}</div><div>${escHtml((p.kota ? p.kota + ", " : "") + tglTandaTangan())}<br>${escHtml(guruLabel())}<div class="sp"></div><b>${escHtml(p.guru || "( ........................ )")}</b>${nip(p.nipGuru)}</div></div>`;
+}
+async function renderMonthlyRecap(){
+  const sheet = document.getElementById("recapSheet"), meta = document.getElementById("monthlyMeta"), chips = document.getElementById("monthlySummaryRow");
+  await refreshPeriodOptions();
+  document.getElementById("monthlyDate").style.display = document.getElementById("recapPeriod").value === "month" ? "" : "none";
+  meta.textContent = "Memuat data...";
+  const m = await buildRecapModel(curPeriod());
+  lastRecapModel = m;
+  meta.textContent = m.eff ? `${m.eff} hari efektif tercatat` : "Belum ada absen tercatat pada periode ini";
+  chips.innerHTML = "";
+  const tot = { h:0, s:0, i:0, a:0 }; m.rows.forEach(r=>{ for(const k in tot) tot[k] += r.t[k]; });
+  [ {l:"Hadir", n:tot.h, c:STATUS_HEX.hadir}, {l:"Izin", n:tot.i, c:STATUS_HEX.izin}, {l:"Sakit", n:tot.s, c:STATUS_HEX.sakit}, {l:"Alpa", n:tot.a, c:STATUS_HEX.alpa} ].forEach(ch=>{
+    const div = document.createElement("div"); div.className = "sum-chip"; div.style.background = ch.c;
+    div.innerHTML = `<span class="n">${ch.n}</span><span class="l">${ch.l}</span>`; chips.appendChild(div);
+  });
+  sheet.innerHTML = recapHtml(m);
+}
+function recapFileTag(m){ return m.per.type === "sem" ? `Semester_${m.per.sem === 1 ? "Ganjil" : "Genap"}_${m.per.ta}-${m.per.ta+1}` : m.per.key; }
+document.getElementById("recapPeriod").addEventListener("change", ()=> renderMonthlyRecap());
+function printRecap(){
+  if(!lastRecapModel){ showToast("Rekap belum siap"); return; }
+  const w = window.open("", "_blank");
+  if(!w){ showToast("Pop-up diblokir. Izinkan pop-up untuk mencetak."); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(lastRecapModel.title)}</title><style>
+@page{ size:A4 landscape; margin:12mm; }
+body{ font-family:Arial,Helvetica,sans-serif; color:#000; font-size:11px; }
+.rs-school{ text-align:center; font-weight:bold; font-size:15px; } .rs-sub{ text-align:center; margin:2px 0; } .rs-title{ text-align:center; font-weight:bold; font-size:13px; margin:6px 0 10px; }
+table.rs{ border-collapse:collapse; width:100%; } table.rs th, table.rs td{ border:1px solid #000; padding:3px 5px; text-align:center; } table.rs th{ background:#e8e8e8; } table.rs td.nm{ text-align:left; } table.rs td.low{ color:#b00000; font-weight:bold; }
+.rs-foot{ margin:8px 0 2px; } .rs-note{ font-size:10px; color:#444; } .rs-sign{ display:flex; justify-content:space-between; margin-top:18px; page-break-inside:avoid; } .rs-sign > div{ text-align:center; min-width:180px; } .rs-sign .sp{ height:56px; }
+</style></head><body>${recapHtml(lastRecapModel)}</body></html>`);
+  w.document.close(); w.focus();
+  setTimeout(()=>{ try{ w.print(); }catch(e){} }, 400);
+}
+document.getElementById("printRecapBtn").addEventListener("click", printRecap);
 
 // ---------- download CSV ----------
 function downloadCSV(filename, csvContent){
@@ -2280,17 +2347,24 @@ function tglTandaTangan(){
   const [y, m, d] = todayKey().split("-");
   return `${parseInt(d,10)} ${BULAN_NAMES[parseInt(m,10)-1]} ${y}`;
 }
+function guruLabel(){
+  const k = (profileView().kelas || "").trim();
+  return /^kelas/i.test(k) ? "Guru " + k : "Guru Kelas " + k;
+}
 function signatureRows(ncols){
   const p = profileView();
-  const off = Math.max(2, ncols - 3);
-  const pad = t => { const r = Array(ncols).fill(""); r[off] = t; return r; };
-  return [
+  const L = 1, R = Math.max(3, ncols - 3);
+  const row = (l, r) => { const a = Array(ncols).fill(""); if(l) a[L] = l; if(r) a[R] = r; return a; };
+  const nip = x => x ? "NIP. " + x : "";
+  const rows = [
     [], [],
-    pad(`${p.kota ? p.kota + ", " : ""}${tglTandaTangan()}`),
-    pad(`Wali ${p.kelas}`),
-    pad(""), pad(""), pad(""),
-    pad(p.guru || "(nama guru)")
+    row("Mengetahui,", `${p.kota ? p.kota + ", " : ""}${tglTandaTangan()}`),
+    row("Kepala Sekolah", guruLabel()),
+    row(), row(), row(),
+    row(p.kepsek || "(nama kepala sekolah)", p.guru || "(nama guru)")
   ];
+  if(p.nipKepsek || p.nipGuru) rows.push(row(nip(p.nipKepsek), nip(p.nipGuru)));
+  return rows;
 }
 function csvCell(c){ return /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c); }
 function signatureCsv(ncols){
@@ -2308,17 +2382,11 @@ document.getElementById("downloadDailyBtn").addEventListener("click", ()=>{
   csv += signatureCsv(4);
   downloadCSV(`Absensi_${slugName(profileView().kelas)}_${lastDailyDateKey}.csv`, csv);
 });
-document.getElementById("downloadMonthlyBtn").addEventListener("click", ()=>{
-  let csv = `Rekap Absensi Bulanan - ${profileView().kelas} ${profileView().sekolah}`.trim() + "\n";
-  csv += `Bulan,${formatBulanIndo(lastMonthlyKey)}\n`;
-  csv += "\n";
-  csv += "No,Nama,Hadir,Izin,Sakit,Alpa\n";
-  STUDENTS.forEach((s,i)=>{
-    const c = lastMonthlyPerStudent[s.id] || { hadir:0, izin:0, sakit:0, alpa:0 };
-    csv += `${i+1},"${s.name}",${c.hadir},${c.izin},${c.sakit},${c.alpa}\n`;
-  });
-  csv += signatureCsv(6);
-  downloadCSV(`Rekap_Bulanan_${slugName(profileView().kelas)}_${lastMonthlyKey}.csv`, csv);
+document.getElementById("downloadMonthlyBtn").addEventListener("click", async ()=>{
+  if(!lastRecapModel) await renderMonthlyRecap();
+  const m = lastRecapModel, { aoa, widths } = recapAoa(m);
+  const csv = aoa.map(r=> r.map(csvCell).join(",")).join("\n") + "\n" + signatureCsv(widths.length);
+  downloadCSV(`Rekap_${slugName(profileView().kelas)}_${recapFileTag(m)}.csv`, csv);
 });
 
 // ---------- settings ----------
@@ -2512,6 +2580,7 @@ function openSetup(first){
   const $ = id => document.getElementById(id);
   $("setupKelas").value = p.kelas || ""; $("setupSekolah").value = p.sekolah || "";
   $("setupGuru").value = p.guru || ""; $("setupSapaan").value = p.sapaan || ""; $("setupKota").value = p.kota || "";
+  $("setupNipGuru").value = p.nipGuru || ""; $("setupKepsek").value = p.kepsek || ""; $("setupNipKepsek").value = p.nipKepsek || "";
   $("setupUrl").value = getSheetsUrl(); $("setupMsg").textContent = "";
   $("setupRoster").value = first ? STUDENTS.map(s=>s.name).join("\n") : "";
   $("setupRosterWrap").style.display = first ? "" : "none";
@@ -2552,6 +2621,7 @@ document.getElementById("setupSaveBtn").addEventListener("click", async ()=>{
   const np = {
     kelas, sekolah:$("setupSekolah").value.trim(), guru:$("setupGuru").value.trim(),
     sapaan:$("setupSapaan").value.trim(), kota,
+    nipGuru:$("setupNipGuru").value.trim(), kepsek:$("setupKepsek").value.trim(), nipKepsek:$("setupNipKepsek").value.trim(),
     prefix: (old && old.prefix) || setupPendingPrefix || randomPrefix(),
     lat:null, lon:null
   };
@@ -2711,40 +2781,28 @@ async function getLogs(prefixOrMonth){
 function xlsxSafeName(t){ return String(t).replace(/[\\\/\?\*\[\]:]/g,"").slice(0,31) || "Sheet"; }
 document.getElementById("downloadMonthlyXlsxBtn").addEventListener("click", async ()=>{
   if(typeof XLSX === "undefined"){ showToast("Pustaka Excel belum termuat, cek koneksi internet"); return; }
-  const monthKey = document.getElementById("monthlyDate").value || todayKey().slice(0,7);
   showToast("Menyiapkan file Excel...");
-  const days = await getMonthDays(monthKey);
-  const dates = Object.keys(days).sort();
-  const p = profileView();
-  const rekap = [
-    [`Rekap Absensi Bulanan - ${p.kelas} ${p.sekolah}`.trim()],
-    ["Bulan", formatBulanIndo(monthKey)],
-    ["Wali Kelas", p.guru || "-"],
-    ["Jumlah hari tercatat", dates.length],
-    [],
-    ["No","Nama","Hadir","Izin","Sakit","Alpa","Belum Tercatat","% Hadir"]
-  ];
-  const matrix = [ ["No","Nama", ...dates.map(d=>parseInt(d.slice(8),10)), "H","I","S","A"] ];
-  const code = { hadir:"H", izin:"I", sakit:"S", alpa:"A" };
-  STUDENTS.forEach((s,i)=>{
-    const c = { hadir:0, izin:0, sakit:0, alpa:0 };
-    const cells = dates.map(d=>{
-      const st = days[d][s.id];
-      if(st && c[st] !== undefined){ c[st]++; return code[st]; }
-      return "-";
-    });
-    const belum = dates.length - (c.hadir + c.izin + c.sakit + c.alpa);
-    const pct = dates.length ? Math.round(c.hadir / dates.length * 100) + "%" : "0%";
-    rekap.push([i+1, s.name, c.hadir, c.izin, c.sakit, c.alpa, belum, pct]);
-    matrix.push([i+1, s.name, ...cells, c.hadir, c.izin, c.sakit, c.alpa]);
-  });
-  const logs = await getLogs(monthKey);
-  const logRows = [ ["Tanggal","Waktu","Nama","Keterangan"], ...logs.map(e=>[ formatTanggalIndo(e.tanggal), e.waktu || "", e.nama, e.keterangan || "-" ]) ];
+  await renderMonthlyRecap();
+  const m = lastRecapModel, p = profileView(), { aoa, widths } = recapAoa(m);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, makeSheet(rekap, [5,32,8,8,8,8,16,10], true), "Rekap Bulanan");
-  XLSX.utils.book_append_sheet(wb, makeSheet(matrix, [5,32, ...dates.map(()=>4), 5,5,5,5], true), "Harian");
-  XLSX.utils.book_append_sheet(wb, makeSheet(logRows, [26,8,30,30]), "Keluar Kelas");
-  XLSX.writeFile(wb, `Rekap_${slugName(p.kelas)}_${monthKey}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, makeSheet(aoa, widths, true), m.per.type === "sem" ? `Semester ${m.per.sem === 1 ? "Ganjil" : "Genap"}` : "Rekap Bulanan");
+  if(m.per.type === "month"){
+    const monthKey = m.per.key;
+    const days = await getMonthDays(monthKey);
+    const dates = Object.keys(days).sort();
+    const matrix = [ ["No","Nama", ...dates.map(d=>parseInt(d.slice(8),10)), "H","I","S","A"] ];
+    const code = { hadir:"H", izin:"I", sakit:"S", alpa:"A" };
+    STUDENTS.forEach((s,i)=>{
+      const c = { hadir:0, izin:0, sakit:0, alpa:0 };
+      const cells = dates.map(d=>{ const st = days[d][s.id]; if(st && c[st] !== undefined){ c[st]++; return code[st]; } return "-"; });
+      matrix.push([i+1, s.name, ...cells, c.hadir, c.izin, c.sakit, c.alpa]);
+    });
+    const logs = await getLogs(monthKey);
+    const logRows = [ ["Tanggal","Waktu","Nama","Keterangan"], ...logs.map(e=>[ formatTanggalIndo(e.tanggal), e.waktu || "", e.nama, e.keterangan || "-" ]) ];
+    XLSX.utils.book_append_sheet(wb, makeSheet(matrix, [5,32, ...dates.map(()=>4), 5,5,5,5], true), "Harian");
+    XLSX.utils.book_append_sheet(wb, makeSheet(logRows, [26,8,30,30]), "Keluar Kelas");
+  }
+  XLSX.writeFile(wb, `Rekap_${slugName(p.kelas)}_${recapFileTag(m)}.xlsx`);
 });
 document.getElementById("downloadDailyXlsxBtn").addEventListener("click", async ()=>{
   if(typeof XLSX === "undefined"){ showToast("Pustaka Excel belum termuat, cek koneksi internet"); return; }
